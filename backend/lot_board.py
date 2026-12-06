@@ -12,6 +12,12 @@ from backend.auth_session import require_user
 from backend.cut_stubs.fineness_block_release import FinenessGateError, assert_fineness_before_release
 from backend.cut_stubs.release_dual_stamp import DualStampError, assert_dual_stamp_on_release
 from backend.cut_stubs.swatch_before_lock import SwatchLockGateError
+from backend.pen_alignment import (
+    PenAlignmentGateError,
+    assert_lot_pen_clear,
+    feed_row_is_aligned,
+    lot_pen_alignment,
+)
 from backend.sqlite_boot import (
     BOARD_COLUMNS,
     Database,
@@ -53,6 +59,9 @@ def lot_card(conn, lot_id: int) -> dict[str, Any]:
         "SELECT * FROM viscosity_readings WHERE lot_id=? ORDER BY id DESC LIMIT 3",
         (lot_id,),
     )
+    for feed in feeds:
+        # 看板的对齐标记必须由真实双行/差额推导，不能信客户端自带布尔位。
+        feed["pen_aligned"] = bool(feed_row_is_aligned(feed))
     return {
         "id": lot["id"],
         "lot_code": lot["lot_code"],
@@ -76,6 +85,8 @@ def lot_card(conn, lot_id: int) -> dict[str, Any]:
         "dispatch": disp,
         "recent_feeds": feeds,
         "recent_viscosity": visc,
+        # inkgrind-14：看板「已对齐」的唯一事实来源，同时指向湿重行与溶剂行。
+        "pen_alignment": lot_pen_alignment(conn, lot_id),
         "created_at": lot["created_at"],
         "updated_at": lot["updated_at"],
     }
@@ -204,6 +215,8 @@ def advance_lot(
     if COLUMN_ORDER[target] != COLUMN_ORDER[current] + 1:
         raise HTTPException(status_code=400, detail="只能移入下一栏")
     try:
+        # inkgrind-14 主链路：湿重/溶剂未同笔对齐的批次不得沿看板流转。
+        assert_lot_pen_clear(db.conn, lot)
         assert_fineness_before_release(lot, target)
         if target in ("可调度",) and current == "已锁定配方":
             assert_dual_stamp_on_release(lot)
@@ -211,7 +224,7 @@ def advance_lot(
             sw = fetch_one(db.conn, "SELECT * FROM swatch_board WHERE lot_id=?", (lot_id,))
             if not sw or not sw.get("approved"):
                 raise SwatchLockGateError("色样未比对，禁止进入已锁定配方栏")
-    except (FinenessGateError, DualStampError, SwatchLockGateError) as exc:
+    except (FinenessGateError, DualStampError, SwatchLockGateError, PenAlignmentGateError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     now = _now()
     db.conn.execute(

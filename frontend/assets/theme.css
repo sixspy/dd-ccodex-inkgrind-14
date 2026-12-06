@@ -426,3 +426,32 @@ a {
     max-height: 45vh;
   }
 }
+
+/* inkgrind-14 同笔对齐：成功横幅与差额/双行配色 */
+.ok-banner {
+  background: rgba(94, 207, 138, 0.14);
+  border: 1px solid var(--ink-success);
+  color: #b8f2cf;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.align-ok {
+  color: var(--ink-success);
+  font-weight: 600;
+}
+
+.align-gap {
+  color: var(--ink-danger);
+  font-weight: 600;
+}
+
+.login-hint {
+  margin-top: 0.85rem;
+  font-size: 0.72rem;
+  line-height: 1.6;
+  color: var(--ink-muted);
+  text-align: center;
+}

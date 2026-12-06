@@ -1,4 +1,11 @@
-"""粘度台读数。"""
+"""粘度台读数。
+
+边界（inkgrind-14）：粘度读数只写 ``viscosity_readings`` 与
+``ink_lots.viscosity_pass``，**绝不**写 ``feed_registrations`` /
+``pen_records`` / ``pen_ledger_entries`` / ``shadow_pen_bag``，也不参与
+湿重-溶剂差额对齐。粘度波动或达标不能用来解释或替代「溶剂减重已扣」；
+同笔对齐状态只由 ``backend.pen_alignment`` 的真实双行差额决定。
+"""
 
 from __future__ import annotations
 

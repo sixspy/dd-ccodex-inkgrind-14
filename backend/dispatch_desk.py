@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from backend.auth_session import require_user
 from backend.cut_stubs.trial_batch_retail_tag import TrialRetailError, assert_trial_not_marked_retail, dispatch_label
+from backend.pen_alignment import lot_pen_alignment
 from backend.sqlite_boot import Database, fetch_all, fetch_one, get_database
 
 router = APIRouter(prefix="/api/dispatch", tags=["dispatch"])
@@ -35,7 +36,16 @@ def dispatch_queue(
         """,
     )
     items = []
+    blocked_unaligned: list[dict[str, Any]] = []
     for row in rows:
+        # inkgrind-14：调度队列不收「投料湿重与溶剂减重未同笔对齐」的批次。
+        alignment = lot_pen_alignment(db.conn, row["id"])
+        if alignment["status"] == "gap":
+            blocked_unaligned.append(
+                {"lot_id": row["id"], "lot_code": row["lot_code"],
+                 "pen_key": alignment.get("pen_key"), "reason": alignment.get("reason")}
+            )
+            continue
         items.append(
             {
                 "lot_id": row["id"],
@@ -47,9 +57,12 @@ def dispatch_queue(
                 "marked_retail": bool(row["marked_retail"]),
                 "sale_color_code": row["sale_color_code"],
                 "trial_batch": bool(row["trial_batch"]),
+                # 队列条目同时给出同笔对齐状态，前端可直接渲染「已对齐」。
+                "pen_status": alignment["status"],
+                "pen_alignment": alignment,
             }
         )
-    return {"queue": items}
+    return {"queue": items, "blocked_unaligned": blocked_unaligned}
 
 
 class RetailMarkBody(BaseModel):

@@ -25,6 +25,22 @@
             <button class="btn primary" @click="lock">锁定配方</button>
           </div>
           <div class="panel-card">
+            <h3>同笔对齐闸（湿重 / 溶剂减重）</h3>
+            <p class="lot-meta">色样比对只能使用湿重与溶剂已同笔对齐的缸；未对齐批次提交比对会被服务端拒绝。</p>
+            <div class="field"><label>批次 ID</label><input v-model.number="alignLotId" type="number" /></div>
+            <button class="btn" @click="checkAlign">查询该缸对齐状态</button>
+            <div v-if="align" style="margin-top:0.5rem">
+              <span class="tag" :class="align.status === 'aligned' ? 'ok' : (align.status === 'gap' ? 'warn' : '')">
+                {{ align.status === 'aligned' ? '已对齐，可比对' : (align.status === 'gap' ? '未对齐，禁止比对' : '暂无投料笔') }}
+              </span>
+              <table class="table-mini" style="margin-top:6px">
+                <tr><td>湿重行</td><td>{{ align.wet_row ? '#' + align.wet_row.id + ' · ' + align.wet_row.amount_g + 'g' : '缺失' }}</td></tr>
+                <tr><td>溶剂行</td><td>{{ align.solvent_row ? '#' + align.solvent_row.id + ' · ' + align.solvent_row.amount_g + 'g' : '未扣' }}</td></tr>
+              </table>
+              <p class="lot-meta">{{ align.reason }}</p>
+            </div>
+          </div>
+          <div class="panel-card">
             <h3>参照色相库</h3>
             <table class="table-mini">
               <tr v-for="p in palette" :key="p.name">
@@ -63,6 +79,8 @@
         measured: { l: 39, a: 30, b: -26 },
       });
       const lockId = ref(2);
+      const alignLotId = ref(1);
+      const align = ref(null);
       const palette = ref([]);
       const message = ref("");
       const compareResult = ref(null);
@@ -70,6 +88,16 @@
       async function loadPalette() {
         const data = await InkApi.palette();
         palette.value = data.references || [];
+      }
+
+      async function checkAlign() {
+        message.value = "";
+        try {
+          align.value = await InkApi.penAlignment(alignLotId.value);
+        } catch (e) {
+          align.value = null;
+          message.value = e.message;
+        }
       }
 
       async function compare() {
@@ -100,7 +128,7 @@
       }
 
       onMounted(loadPalette);
-      return { sw, lockId, palette, compare, lock, message, compareResult };
+      return { sw, lockId, alignLotId, align, palette, compare, lock, message, compareResult, checkAlign };
     },
   });
 })(window);

@@ -35,6 +35,7 @@ const LoginView = {
           </div>
           <button class="btn primary" type="submit" style="width:100%;margin-top:0.75rem">进入看板</button>
         </form>
+        <p class="login-hint">演示账号 mixer01 / mixer01（研磨员一号）；同笔争用演练账号 mixer02 / mixer02（研磨员二号）。</p>
       </div>
     </div>
   `,
@@ -92,13 +93,44 @@ const LotDrawer = {
         <button class="btn" :disabled="busy" style="margin-left:6px" @click="$emit('stamp')">落双戳</button>
         <button class="btn" :disabled="busy" style="margin-left:6px" @click="$emit('refresh')">刷新</button>
       </div>
+      <div class="drawer-section" v-if="lot.pen_alignment">
+        <h3>同笔对齐（湿重 / 溶剂减重）</h3>
+        <div class="tag-row">
+          <span class="tag" :class="alignmentTagClass">{{ alignmentLabel }}</span>
+          <span class="tag" v-if="lot.pen_alignment.path" :class="lot.pen_alignment.status === 'aligned' ? 'ok' : 'warn'">{{ alignmentPathLabel }}</span>
+        </div>
+        <table class="table-mini">
+          <tr>
+            <td>湿重行</td>
+            <td v-if="lot.pen_alignment.wet_row">#{{ lot.pen_alignment.wet_row.id }} · {{ lot.pen_alignment.wet_row.amount_g }}g</td>
+            <td v-else class="align-gap">缺失</td>
+          </tr>
+          <tr>
+            <td>溶剂行</td>
+            <td v-if="lot.pen_alignment.solvent_row">#{{ lot.pen_alignment.solvent_row.id }} · {{ lot.pen_alignment.solvent_row.amount_g }}g</td>
+            <td v-else class="align-gap">未扣</td>
+          </tr>
+          <tr v-if="lot.pen_alignment.gap_delta_g != null && lot.pen_alignment.status !== 'none'">
+            <td>对齐差额</td>
+            <td :class="lot.pen_alignment.status === 'aligned' ? 'align-ok' : 'align-gap'">{{ lot.pen_alignment.gap_delta_g }}g</td>
+          </tr>
+        </table>
+        <p class="lot-meta">{{ lot.pen_alignment.reason }}</p>
+        <p v-if="lot.pen_alignment.status === 'gap'" class="align-gap">
+          未对齐批次不得流转、不得做色样比对、不进调度队列；请到「分散釜」页影子对账袋补齐后原子升正。
+          粘度读数达标不能解释溶剂未扣。
+        </p>
+      </div>
       <div class="drawer-section" v-if="lot.recent_feeds && lot.recent_feeds.length">
         <h3>最近投料</h3>
         <table class="table-mini">
           <tr v-for="f in lot.recent_feeds" :key="f.id">
             <td>{{ f.channel }} 路</td>
-            <td>{{ f.wet_weight_g }}g</td>
+            <td>{{ f.wet_weight_g }}g 湿重</td>
             <td>{{ f.solvent_reduction_g }}g 溶剂</td>
+            <td>
+              <span class="tag" :class="f.pen_aligned ? 'ok' : 'warn'">{{ f.pen_aligned ? '同笔已对齐' : '未对齐' }}</span>
+            </td>
           </tr>
         </table>
       </div>
@@ -111,6 +143,27 @@ const LotDrawer = {
     const hegman = ref(7.0);
     const visc = ref(28);
     const instrumentOnline = ref(true);
+    const alignment = computed(
+      () => (props.lot && props.lot.pen_alignment) || { status: "none" }
+    );
+    const alignmentLabel = computed(() => {
+      const map = { aligned: "已对齐", gap: "未对齐 · 两本账有差额", none: "暂无投料笔" };
+      return map[alignment.value.status] || "对齐状态未知";
+    });
+    const alignmentTagClass = computed(() => {
+      if (alignment.value.status === "aligned") return "ok";
+      if (alignment.value.status === "gap") return "warn";
+      return "";
+    });
+    const alignmentPathLabel = computed(() => {
+      const map = {
+        jia: "甲路径 · 同事务落正",
+        yi: "乙路径 · 影子升正",
+        "yi-shadow": "乙路径 · 影子对账袋",
+        "legacy-feed": "历史投料行",
+      };
+      return map[alignment.value.path] || alignment.value.path || "";
+    });
     watch(
       () => props.lot,
       (l) => {
@@ -125,7 +178,16 @@ const LotDrawer = {
         eye_substitute_flag: false,
       });
     }
-    return { hegman, visc, instrumentOnline, emitVisc, formatHue };
+    return {
+      hegman,
+      visc,
+      instrumentOnline,
+      emitVisc,
+      formatHue,
+      alignmentLabel,
+      alignmentTagClass,
+      alignmentPathLabel,
+    };
   },
 };
 
@@ -140,6 +202,8 @@ const MotionCard = {
         <span class="tag" :class="columnAccent(card.board_column)">{{ card.board_column }}</span>
         <span v-if="card.trial_batch" class="tag trial">试磨</span>
         <span v-if="card.formula_locked" class="tag ok">已锁配方</span>
+        <span v-if="card.pen_alignment && card.pen_alignment.status === 'aligned'" class="tag ok">同笔已对齐</span>
+        <span v-else-if="card.pen_alignment && card.pen_alignment.status === 'gap'" class="tag warn">同笔未对齐</span>
       </div>
       <div class="card-actions" @click.stop>
         <button class="btn primary" @click="$emit('advance')">移入下一栏</button>
@@ -388,7 +452,7 @@ createApp({
           <div class="brand-mark"></div>
           <div>
             <h1>油墨研磨配色台</h1>
-            <small>操作员 {{ displayName }}</small>
+            <small>操作员 {{ displayName }}（会话账号 {{ user ? user.username : '—' }}）</small>
           </div>
         </div>
         <div class="topbar-actions">

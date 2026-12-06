@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import auth_session, color_lab, dispatch_desk, kettle_ops, lot_board, report_routes, viscosity_desk, wash_gate
+from backend import auth_session, color_lab, dispatch_desk, kettle_ops, lot_board, pen_desk, report_routes, viscosity_desk, wash_gate
 from backend.sqlite_boot import get_database
 
 STATIC_ROOT = Path(os.environ.get("INKGRIND_STATIC", Path(__file__).resolve().parents[1] / "frontend"))
@@ -32,6 +32,7 @@ app.add_middleware(
 app.include_router(auth_session.router)
 app.include_router(lot_board.router)
 app.include_router(kettle_ops.router)
+app.include_router(pen_desk.router)
 app.include_router(color_lab.router)
 app.include_router(viscosity_desk.router)
 app.include_router(dispatch_desk.router)

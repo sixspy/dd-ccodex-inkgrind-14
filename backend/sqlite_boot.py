@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Generator, Iterable
 
 _CONN_LOCK = threading.Lock()
-_SCHEMA_VERSION = 4
+_SCHEMA_VERSION = 5
 
 DEFAULT_DB = os.environ.get(
     "INKGRIND_DB",
@@ -104,6 +104,64 @@ DDL_STATEMENTS: tuple[str, ...] = (
         solvent_reduction_g REAL NOT NULL,
         recorded_at TEXT NOT NULL,
         same_pen_aligned INTEGER NOT NULL DEFAULT 0,
+        pen_id INTEGER,
+        pen_key TEXT,
+        FOREIGN KEY (lot_id) REFERENCES ink_lots(id)
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS pen_records (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pen_key TEXT NOT NULL UNIQUE,
+        kettle_no INTEGER NOT NULL,
+        lot_id INTEGER NOT NULL,
+        channel TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'jia',
+        wet_weight_g REAL NOT NULL,
+        solvent_reduction_g REAL NOT NULL,
+        reconcile_delta_g REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'formal',
+        actor TEXT NOT NULL DEFAULT '',
+        feed_registration_id INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        promoted_at TEXT,
+        FOREIGN KEY (lot_id) REFERENCES ink_lots(id)
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS pen_ledger_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pen_id INTEGER NOT NULL,
+        pen_key TEXT NOT NULL,
+        leg TEXT NOT NULL CHECK(leg IN ('wet','solvent')),
+        amount_g REAL NOT NULL,
+        source TEXT NOT NULL DEFAULT 'formal',
+        actor TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        UNIQUE(pen_id, leg),
+        FOREIGN KEY (pen_id) REFERENCES pen_records(id)
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS shadow_pen_bag (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        shadow_key TEXT NOT NULL UNIQUE,
+        pen_key TEXT NOT NULL UNIQUE,
+        kettle_no INTEGER NOT NULL,
+        lot_id INTEGER NOT NULL,
+        channel TEXT NOT NULL,
+        wet_weight_g REAL,
+        solvent_reduction_g REAL,
+        wet_present INTEGER NOT NULL DEFAULT 0,
+        solvent_present INTEGER NOT NULL DEFAULT 0,
+        gap_delta_g REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'shadow',
+        actor TEXT NOT NULL DEFAULT '',
+        note TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        promoted_at TEXT,
         FOREIGN KEY (lot_id) REFERENCES ink_lots(id)
     );
     """,
@@ -194,6 +252,18 @@ DDL_STATEMENTS: tuple[str, ...] = (
     """
     CREATE INDEX IF NOT EXISTS idx_feed_kettle ON feed_registrations(kettle_no);
     """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_feed_pen_key ON feed_registrations(pen_key);
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_pen_records_lot ON pen_records(lot_id);
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_pen_ledger_pen ON pen_ledger_entries(pen_id);
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_shadow_bag_lot_status ON shadow_pen_bag(lot_id, status);
+    """,
 )
 
 
@@ -206,10 +276,19 @@ def connect(db_path: str | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _migrate_columns(conn: sqlite3.Connection) -> None:
+    """对旧库做幂等加列（CREATE TABLE IF NOT EXISTS 不会补已有表的列）。"""
+    existing = {row["name"] for row in conn.execute("PRAGMA table_info(feed_registrations)")}
+    for column, decl in (("pen_id", "INTEGER"), ("pen_key", "TEXT")):
+        if column not in existing:
+            conn.execute(f"ALTER TABLE feed_registrations ADD COLUMN {column} {decl}")
+
+
 def init_database(conn: sqlite3.Connection) -> None:
     with _CONN_LOCK:
         for stmt in DDL_STATEMENTS:
             conn.executescript(stmt)
+        _migrate_columns(conn)
         conn.execute(
             "INSERT OR REPLACE INTO schema_meta(key,value) VALUES(?,?)",
             ("version", str(_SCHEMA_VERSION)),

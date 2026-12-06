@@ -12,6 +12,7 @@ from backend.auth_session import require_user
 from backend.cut_stubs.slurry_barrel_source import BarrelSourceError, assert_barrel_base_ink_matches
 from backend.cut_stubs.swatch_before_lock import SwatchLockGateError, assert_swatch_before_formula_lock, swatch_delta_e
 from backend.cut_stubs.wrong_tint_reversal import TintCorrectionError, assert_correction_mode_chosen
+from backend.pen_alignment import PenAlignmentGateError, assert_lot_pen_clear
 from backend.sqlite_boot import Database, fetch_one, get_database
 
 router = APIRouter(tags=["lab"])
@@ -40,6 +41,12 @@ def compare_swatch(
     lot = fetch_one(db.conn, "SELECT * FROM ink_lots WHERE id=?", (body.lot_id,))
     if not lot:
         raise HTTPException(status_code=404, detail="批次不存在")
+    try:
+        # inkgrind-14：色样比对只能用湿重/溶剂已同笔对齐的缸，
+        # 未对齐批次（影子袋/历史缺口）不得进入实验室比对。
+        assert_lot_pen_clear(db.conn, lot)
+    except PenAlignmentGateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     delta = swatch_delta_e(
         (body.measured_l, body.measured_a, body.measured_b),
         (body.target_l, body.target_a, body.target_b),

@@ -85,6 +85,24 @@
         body: JSON.stringify(payload),
       });
     },
+    penShadow(payload) {
+      return request("/api/pen/shadow", { method: "POST", body: JSON.stringify(payload) });
+    },
+    shadowBag() {
+      return request("/api/pen/shadow");
+    },
+    promotePen(penKey, payload) {
+      return request("/api/pen/shadow/" + encodeURIComponent(penKey) + "/promote", {
+        method: "POST",
+        body: JSON.stringify(payload || {}),
+      });
+    },
+    penByKey(penKey) {
+      return request("/api/pen/key/" + encodeURIComponent(penKey));
+    },
+    penAlignment(lotId) {
+      return request("/api/pen/lot/" + lotId + "/alignment");
+    },
     compareSwatch(payload) {
       return request("/api/lab/swatch", { method: "POST", body: JSON.stringify(payload) });
     },
